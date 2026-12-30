@@ -1019,15 +1019,31 @@
         color: var(--mute);
       }
       .dragging {
-        position: absolute;
-        z-index: 99;
+        position: fixed;
+        z-index: 9999;
         pointer-events: none;
-        font-size: 35px;
-        filter: drop-shadow(0 4px 8px #0004);
+        width: 52px;
+        height: 52px;
+        display: grid;
+        place-items: center;
+        background: rgba(255, 250, 242, 0.94);
+        border: 2px solid var(--leaf);
+        border-radius: 50%;
+        font-size: 30px;
+        box-shadow: 0 10px 24px rgba(48, 40, 32, 0.28);
+        transform: translate(-50%, -50%) scale(1.08);
+      }
+      .dragging svg {
+        width: 36px !important;
+        height: 36px !important;
       }
       .pizza-drop {
         outline: 3px dashed var(--leaf);
-        outline-offset: -7px;
+        outline-offset: -6px;
+        background: #eaf2e2 !important;
+        transition:
+          background 0.15s ease,
+          outline-color 0.15s ease;
       }
       .help {
         background: #fff7e8;
@@ -2137,11 +2153,12 @@
       }
       @media (min-width: 701px) {
         .phone {
-          width: 340px !important;
-          height: min(690px, calc(100vh - 80px)) !important;
+          width: 390px !important;
+          height: min(844px, calc(100dvh - 48px)) !important;
+          max-width: 46vw !important;
           min-height: 0 !important;
-          border-width: 7px !important;
-          border-radius: 32px !important;
+          border-width: 8px !important;
+          border-radius: 40px !important;
         }
       }
       .nusa-buddy {
@@ -3770,10 +3787,58 @@
 
       // Real pointer gestures: drag an ingredient tile into the pizza illustration. Click/tap remains the accessible equivalent.
       let dragState = null,
-        preventNextClick = false;
+        suppressClickUntil = 0;
+
+      function isOverPizzaDrop(clientX, clientY) {
+        const zone = document.getElementById("pizzaDrop");
+        if (!zone) return null;
+        const z = zone.getBoundingClientRect();
+        const pad = 12;
+        if (
+          clientX >= z.left - pad &&
+          clientX <= z.right + pad &&
+          clientY >= z.top - pad &&
+          clientY <= z.bottom + pad
+        ) {
+          return { zone, rect: z };
+        }
+        return null;
+      }
+
+      function activateDrag(drag) {
+        if (!drag || drag.active) return;
+        drag.active = true;
+        const iconEl = drag.el?.querySelector(".ticon");
+        const bubble = document.createElement("div");
+        bubble.className = "dragging";
+        bubble.innerHTML = iconEl
+          ? iconEl.innerHTML
+          : ingredients[drag.id]?.glyph || "";
+        bubble.style.left = drag.x + "px";
+        bubble.style.top = drag.y + "px";
+        document.body.appendChild(bubble);
+        drag.bubble = bubble;
+        drag.el?.classList.add("is-dragging");
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate(10);
+          } catch (_) {}
+        }
+      }
+
+      function clearDrag() {
+        if (!dragState) return;
+        clearTimeout(dragState.holdTimer);
+        dragState.bubble?.remove();
+        dragState.el?.classList.remove("is-dragging");
+        document.getElementById("pizzaDrop")?.classList.remove("pizza-drop");
+        dragState = null;
+      }
+
       function toppingPointerDown(e, id) {
         if (e.pointerType === "mouse" && e.button !== 0) return;
-        dragState = {
+        clearDrag();
+        const drag = {
           id,
           startX: e.clientX,
           startY: e.clientY,
@@ -3781,88 +3846,98 @@
           y: e.clientY,
           active: false,
           pointerId: e.pointerId,
+          pointerType: e.pointerType || "mouse",
           el: e.currentTarget,
+          holdTimer: null,
         };
+        if (drag.pointerType === "touch") {
+          drag.holdTimer = setTimeout(() => {
+            if (dragState === drag && !drag.active) activateDrag(drag);
+          }, 170);
+        }
+        dragState = drag;
       }
+
       function toppingPointerMove(e) {
         if (!dragState || e.pointerId !== dragState.pointerId) return;
-        let dx = e.clientX - dragState.startX,
-          dy = e.clientY - dragState.startY;
-        if (
-          e.pointerType === "touch" &&
-          !dragState.active &&
-          Math.abs(dy) >= Math.abs(dx)
-        )
-          return;
-        if (!dragState.active && Math.hypot(dx, dy) > 12) {
-          dragState.active = true;
-          dragState.el.setPointerCapture?.(e.pointerId);
-          const bubble = document.createElement("div");
-          bubble.className = "dragging";
-          bubble.innerHTML = ingredients[dragState.id].glyph;
-          document.getElementById("phone").appendChild(bubble);
-          dragState.bubble = bubble;
+        const drag = dragState;
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        if (!drag.active) {
+          if (drag.pointerType === "touch") {
+            if (Math.hypot(dx, dy) > 10) {
+              clearTimeout(drag.holdTimer);
+              clearDrag();
+            }
+            return;
+          }
+          if (Math.hypot(dx, dy) > 6) activateDrag(drag);
         }
-        if (dragState.active) {
-          dragState.x = e.clientX;
-          dragState.y = e.clientY;
-          let r = document.getElementById("phone").getBoundingClientRect();
-          dragState.bubble.style.left = e.clientX - r.left - 20 + "px";
-          dragState.bubble.style.top = e.clientY - r.top - 20 + "px";
+        if (drag.active) {
+          if (e.cancelable) e.preventDefault();
+          drag.bubble.style.left = e.clientX + "px";
+          drag.bubble.style.top = e.clientY + "px";
           const zone = document.getElementById("pizzaDrop");
           if (zone) {
-            let z = zone.getBoundingClientRect();
             zone.classList.toggle(
               "pizza-drop",
-              e.clientX >= z.left &&
-                e.clientX <= z.right &&
-                e.clientY >= z.top &&
-                e.clientY <= z.bottom,
+              Boolean(isOverPizzaDrop(e.clientX, e.clientY)),
             );
           }
         }
       }
+
       function toppingPointerUp(e, id) {
-        if (!dragState) return;
-        let drag = dragState;
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const drag = dragState;
+        const targetId = id || drag.id;
+        clearTimeout(drag.holdTimer);
         if (drag.active) {
-          e.preventDefault();
-          preventNextClick = true;
-          let zone = document.getElementById("pizzaDrop"),
-            z = zone?.getBoundingClientRect();
-          let landed =
-            z &&
-            e.clientX >= z.left &&
-            e.clientX <= z.right &&
-            e.clientY >= z.top &&
-            e.clientY <= z.bottom;
-          if (landed) {
-            if (state.selection.style === "Half-and-Half")
+          if (e.cancelable) e.preventDefault();
+          suppressClickUntil = Date.now() + 350;
+          const hit = isOverPizzaDrop(e.clientX, e.clientY);
+          clearDrag();
+          if (hit) {
+            if (state.selection.style === "Half-and-Half") {
               state.selection.half =
-                e.clientX < z.left + z.width / 2 ? "left" : "right";
-            toggleIngredient(id);
-          } else notify("Drag an ingredient onto the pizza.");
-          setTimeout(() => {
-            preventNextClick = false;
-          }, 50);
-          drag.bubble?.remove();
-          zone?.classList.remove("pizza-drop");
-        }
-        dragState = null;
-      }
-      function toppingPointerCancel() {
-        dragState?.bubble?.remove();
-        document.getElementById("pizzaDrop")?.classList.remove("pizza-drop");
-        dragState = null;
-      }
-      const oldToggle = toggleIngredient;
-      toggleIngredient = function (id) {
-        if (preventNextClick) {
-          preventNextClick = false;
+                e.clientX < hit.rect.left + hit.rect.width / 2
+                  ? "left"
+                  : "right";
+            }
+            window.toggleIngredient(targetId);
+          } else {
+            notify("Drag an ingredient onto the pizza.");
+          }
           return;
         }
-        oldToggle(id);
-      };
+        clearDrag();
+      }
+
+      function toppingPointerCancel() {
+        clearDrag();
+      }
+
+      window.addEventListener("pointermove", toppingPointerMove, {
+        passive: false,
+      });
+      window.addEventListener("pointerup", (e) => toppingPointerUp(e));
+      window.addEventListener("pointercancel", toppingPointerCancel);
+      window.addEventListener("blur", toppingPointerCancel);
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (
+            Date.now() < suppressClickUntil &&
+            e.target.closest?.(".topping")
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },
+        true,
+      );
       render();
     </script>
     <script>
@@ -5382,7 +5457,12 @@
     #main #pizzaDrop {
       position: sticky;
       top: 0;
-      z-index: 5;
+      z-index: 8;
+      box-shadow: 0 8px 18px rgba(48, 40, 32, 0.08);
+    }
+    .topping.is-dragging {
+      opacity: 0.45;
+      transform: scale(0.95);
     }
     #main #pizzaDrop svg.pizzaart {
       max-width: 230px;
@@ -6578,8 +6658,24 @@ ${limb("M158 67L180 89L211 73", "#a9442b", 11)}<circle cx="213" cy="72" r="5.5" 
       margin: 12px 0;
     }
     .chipstrip {
-      gap: 8px;
+      display: flex;
+      flex-wrap: nowrap !important;
+      gap: 5px !important;
+      overflow-x: auto !important;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
       padding-bottom: 10px;
+    }
+    .chipstrip::-webkit-scrollbar {
+      display: none;
+    }
+    .chipstrip .chip {
+      flex: 1 0 auto;
+      padding: 7px 9px;
+      font-size: 10.5px;
+      text-align: center;
+      white-space: nowrap;
     }
     .fhero,
     .tape,
@@ -6639,4 +6735,640 @@ ${limb("M158 67L180 89L211 73", "#a9442b", 11)}<circle cx="213" cy="72" r="5.5" 
       }
     }
   </style>
+  <style id="nusa-welcome-css">
+    .nusa-welcome {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(42px, calc(env(safe-area-inset-top) + 18px)) 20px
+        max(26px, env(safe-area-inset-bottom));
+      background-color: #f5ebdd;
+      background-image:
+        radial-gradient(
+          ellipse 90% 60% at 50% 48%,
+          rgba(255, 250, 242, 0.92) 0%,
+          rgba(245, 235, 221, 0.78) 54%,
+          rgba(232, 215, 193, 0.48) 100%
+        ),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' fill='%23f5ebdd'/%3E%3Cg fill='%23b64f32' fill-opacity='0.24'%3E%3Ccircle cx='48' cy='18' r='16'/%3E%3Ccircle cx='48' cy='78' r='16'/%3E%3Ccircle cx='18' cy='48' r='16'/%3E%3Ccircle cx='78' cy='48' r='16'/%3E%3C/g%3E%3Cg fill='none' stroke='%238c3c29' stroke-opacity='0.38' stroke-width='1.5'%3E%3Cpath d='M48 2C62 20 62 34 48 48C34 34 34 20 48 2Z'/%3E%3Cpath d='M48 94C62 76 62 62 48 48C34 62 34 76 48 94Z'/%3E%3Cpath d='M2 48C20 62 34 62 48 48C34 34 20 34 2 48Z'/%3E%3Cpath d='M94 48C76 62 62 62 48 48C62 34 76 34 94 48Z'/%3E%3C/g%3E%3Ccircle cx='48' cy='48' r='5.5' fill='%23e0ad59' fill-opacity='0.68'/%3E%3Ccircle cx='48' cy='48' r='2.3' fill='%23536344' fill-opacity='0.68'/%3E%3Ccircle cx='0' cy='0' r='4.5' fill='%23536344' fill-opacity='0.44'/%3E%3Ccircle cx='96' cy='0' r='4.5' fill='%23536344' fill-opacity='0.44'/%3E%3Ccircle cx='0' cy='96' r='4.5' fill='%23536344' fill-opacity='0.44'/%3E%3Ccircle cx='96' cy='96' r='4.5' fill='%23536344' fill-opacity='0.44'/%3E%3C/svg%3E");
+      background-size:
+        100% 100%,
+        76px 76px;
+      color: var(--cocoa);
+      overflow: hidden;
+      transition:
+        opacity 0.35s ease,
+        transform 0.35s ease;
+    }
+    .nusa-welcome:before,
+    .nusa-welcome:after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 14px;
+      pointer-events: none;
+      background: conic-gradient(
+          var(--leaf) 25%,
+          #f5ebdd 0 50%,
+          var(--leaf) 0 75%,
+          #f5ebdd 0
+        )
+        0 0 / 14px 14px;
+    }
+    .nusa-welcome:before {
+      top: 0;
+    }
+    .nusa-welcome:after {
+      bottom: 0;
+      background: var(--kaw) repeat-x center / 18px 18px;
+      height: 18px;
+    }
+    .nusa-welcome.leaving {
+      opacity: 0;
+      transform: scale(1.04);
+      pointer-events: none;
+    }
+    .nw-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      position: relative;
+      z-index: 2;
+    }
+    .nw-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 250, 242, 0.94);
+      border: 1px solid #dbc6af;
+      border-radius: 99px;
+      padding: 5px 10px;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--leaf);
+      white-space: nowrap;
+    }
+    .nw-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--leaf);
+      flex: none;
+    }
+    .nw-langs {
+      display: inline-flex;
+      flex: none;
+      background: rgba(255, 250, 242, 0.94);
+      border: 1px solid #dbc6af;
+      border-radius: 99px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .nw-langs button {
+      border: 0;
+      background: transparent;
+      color: var(--mute);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 5px 8px;
+      border-radius: 99px;
+      white-space: nowrap;
+      transition:
+        background 0.18s ease,
+        color 0.18s ease;
+    }
+    .nw-langs button.active {
+      background: var(--terra);
+      color: #fff;
+    }
+    .nw-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      position: relative;
+      z-index: 2;
+      margin: auto 0 22px;
+      padding: 12px 0 0;
+    }
+    .nw-badge {
+      position: relative;
+      width: 112px;
+      height: 112px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+    }
+    .nw-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px dashed rgba(182, 79, 50, 0.45);
+      animation: nwSpin 22s linear infinite;
+    }
+    .nw-emblem {
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      background: #fffaf2;
+      border: 2px solid var(--turmeric);
+      box-shadow: 0 14px 32px rgba(48, 40, 32, 0.16);
+      display: grid;
+      place-items: center;
+    }
+    @keyframes nwSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    .nw-eyebrow {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--terra-dark);
+      margin-bottom: 8px;
+      text-shadow: 0 1px 10px rgba(255, 250, 242, 0.95);
+    }
+    .nw-title {
+      font:
+        700 clamp(24px, 7.6cqw, 29px) / 1.18 "Playfair Display",
+        Georgia,
+        serif;
+      margin: 0 0 10px;
+      color: var(--cocoa);
+      text-wrap: balance;
+      text-shadow: 0 1px 12px rgba(255, 250, 242, 0.95);
+    }
+    .nw-title span {
+      display: block;
+      color: var(--terra);
+      font-style: italic;
+    }
+    .nw-desc {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: #4a3b31;
+      margin: 0 auto 18px;
+      max-width: 274px;
+      text-wrap: balance;
+      text-shadow: 0 1px 10px rgba(255, 250, 242, 0.95);
+    }
+    .nw-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+    .nw-chips span {
+      background: rgba(255, 250, 242, 0.94);
+      border: 1px solid #dbc6af;
+      border-radius: 99px;
+      padding: 6px 10px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--cocoa);
+      white-space: nowrap;
+    }
+    .nw-actions {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      gap: 8px;
+      margin-bottom: auto;
+      padding-bottom: 14px;
+    }
+    .nw-cta {
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 16px;
+      background: var(--terra);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 10px 24px rgba(182, 79, 50, 0.34);
+      transition:
+        transform 0.15s ease,
+        background 0.15s ease;
+    }
+    .nw-cta:active {
+      transform: scale(0.98);
+      background: var(--terra-dark);
+    }
+    .nw-subbtn {
+      border: 1px solid rgba(219, 198, 175, 0.9);
+      border-radius: 12px;
+      background: rgba(255, 250, 242, 0.88);
+      color: #4a3b31;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 10px 12px;
+      text-align: center;
+    }
+    .nw-subbtn:hover {
+      color: var(--terra);
+    }
+    @media (max-width: 700px) {
+      .nusa-welcome {
+        padding-top: max(18px, env(safe-area-inset-top));
+      }
+      .nusa-welcome:before {
+        height: 12px;
+      }
+      .nw-top {
+        margin-top: 10px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .nw-ring {
+        animation: none;
+      }
+      .nusa-welcome {
+        transition: none;
+      }
+    }
+  </style>
+  <script>
+    (() => {
+      const COPY = {
+        English: {
+          pill: "Artisan Slice",
+          eyebrow: "Nusantara Artisan Pizzeria",
+          title1: "Craft your slice.",
+          title2: "Taste the archipelago.",
+          desc: "Explore Indonesian-inspired pizzas, then enter the Atelier to build your own half-and-half.",
+          chips: ["Indonesian", "Italian", "Taiwanese"],
+          cta: "Get Started",
+          sub: "Browse signature menu →",
+        },
+        "Bahasa Indonesia": {
+          pill: "Artisan Slice",
+          eyebrow: "Pizzeria Artisan Nusantara",
+          title1: "Kreasi pizzamu.",
+          title2: "Rasa Nusantara.",
+          desc: "Jelajahi pizza khas rempah Indonesia, lalu masuk ke Pizza Atelier untuk meracik setengah-setengah sesukamu.",
+          chips: ["Indonesia", "Italia", "Taiwan"],
+          cta: "Mulai Sekarang",
+          sub: "Lihat menu andalan →",
+        },
+        繁體中文: {
+          pill: "Artisan Slice",
+          eyebrow: "群島手工披薩工坊",
+          title1: "親手搭配披薩。",
+          title2: "品嚐群島風味。",
+          desc: "探索印尼香料風味披薩，進入披薩工坊自由搭配雙拼口味。",
+          chips: ["印尼風味", "義式經典", "台式創意"],
+          cta: "開始體驗",
+          sub: "瀏覽招牌菜單 →",
+        },
+      };
+      const mark = `<svg width="56" height="56" viewBox="0 0 64 68" aria-hidden="true" fill="none" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path stroke="#536344" d="M32 14C24 1 12 1 8 7C14 16 25 17 32 14C40 1 52 1 56 7C50 16 39 17 32 14Z"/><path stroke="#b64f32" d="M10 25Q32 14 54 25L32 64ZM11 26Q32 35 53 26"/><circle cx="25" cy="39" r="3.6" fill="#b64f32" stroke="none"/><circle cx="39" cy="39" r="3.6" fill="#b64f32" stroke="none"/><circle cx="26" cy="38" r="1.1" fill="#fff" stroke="none"/><circle cx="40" cy="38" r="1.1" fill="#fff" stroke="none"/><path stroke="#b64f32" stroke-width="2.6" d="M27 46q5 5 10 0"/></svg>`;
+      const phone = document.getElementById("phone");
+      if (!phone) return;
+      const el = document.createElement("div");
+      el.id = "nusaWelcome";
+      el.className = "nusa-welcome";
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-modal", "true");
+      el.setAttribute("data-no-i18n", "");
+      function paint() {
+        const lang = COPY[state.language] ? state.language : "English";
+        const t = COPY[lang];
+        el.innerHTML = `<div class="nw-top"><span class="nw-pill"><span class="nw-dot"></span>${t.pill}</span><div class="nw-langs" role="group" aria-label="Language">${[
+          ["English", "EN"],
+          ["Bahasa Indonesia", "ID"],
+          ["繁體中文", "中文"],
+        ]
+          .map(
+            ([k, lbl]) =>
+              `<button type="button" class="${lang === k ? "active" : ""}" data-nw-lang="${k}">${lbl}</button>`,
+          )
+          .join(
+            "",
+          )}</div></div><div class="nw-center"><div class="nw-badge"><div class="nw-ring"></div><div class="nw-emblem">${mark}</div></div><div class="nw-eyebrow">${t.eyebrow}</div><h1 class="nw-title">${t.title1}<span>${t.title2}</span></h1><p class="nw-desc">${t.desc}</p><div class="nw-chips">${t.chips.map((c) => `<span>${c}</span>`).join("")}</div></div><div class="nw-actions"><button type="button" class="nw-cta" id="nwStart">${t.cta} <span aria-hidden="true">→</span></button><button type="button" class="nw-subbtn" id="nwMenu">${t.sub}</button></div>`;
+        el.querySelectorAll("[data-nw-lang]").forEach((btn) => {
+          btn.onclick = () => {
+            state.language = btn.dataset.nwLang;
+            paint();
+            render();
+          };
+        });
+        const dismiss = (targetPage) => {
+          if (targetPage) changePage(targetPage);
+          el.classList.add("leaving");
+          setTimeout(() => el.remove(), 360);
+        };
+        el.querySelector("#nwStart").onclick = () => dismiss("home");
+        el.querySelector("#nwMenu").onclick = () => dismiss("menu");
+      }
+      phone.appendChild(el);
+      paint();
+    })();
+  </script>
+  <style id="nusa-principles-css">
+    .dp-tabs,
+    .dp-panel {
+      display: none;
+    }
+    @media (min-width: 701px) {
+      .shell {
+        align-items: center;
+        justify-content: center;
+        gap: clamp(32px, 5vw, 68px);
+        padding: 24px 32px;
+      }
+      .desktop-intro {
+        width: min(500px, 46vw);
+        max-height: calc(100dvh - 48px);
+        display: flex;
+        flex-direction: column;
+        align-self: center;
+      }
+      .desktop-intro.dp-mode h1,
+      .desktop-intro.dp-mode > p {
+        display: none;
+      }
+      .desktop-intro.dp-mode .eyebrow {
+        margin-top: 0 !important;
+      }
+      .dp-tabs {
+        display: inline-flex;
+        align-self: flex-start;
+        gap: 4px;
+        margin: 0 0 18px;
+        padding: 4px;
+        background: rgba(255, 250, 242, 0.85);
+        border: 1px solid #d9c6b2;
+        border-radius: 99px;
+      }
+      .desktop-intro.dp-mode .dp-tabs {
+        margin: 0 0 12px;
+      }
+      .dp-tabs button {
+        border: 0;
+        background: transparent;
+        color: #655449;
+        font-size: 12px;
+        font-weight: 800;
+        padding: 8px 14px;
+        border-radius: 99px;
+        transition:
+          background 0.18s ease,
+          color 0.18s ease;
+      }
+      .dp-tabs button.active {
+        background: var(--terra);
+        color: #fff;
+      }
+      .desktop-intro.dp-mode .dp-panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        margin-top: 14px;
+        background: rgba(255, 250, 242, 0.9);
+        border: 1px solid #dfd0be;
+        border-radius: 22px;
+        box-shadow: 0 18px 44px rgba(48, 40, 32, 0.1);
+        overflow: hidden;
+      }
+      .dp-head {
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--line);
+        flex: none;
+      }
+      .dp-head h2 {
+        font:
+          700 20px/1.2 "Playfair Display",
+          Georgia,
+          serif;
+        margin: 0 0 4px;
+        color: var(--cocoa);
+      }
+      .dp-head p {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #6f5f54;
+      }
+      .dp-list {
+        overflow-y: auto;
+        padding: 10px 12px 14px;
+        display: grid;
+        gap: 8px;
+        max-height: calc(100dvh - 230px);
+        scrollbar-width: thin;
+        scrollbar-color: #d4c1ac transparent;
+      }
+      .dp-list::-webkit-scrollbar {
+        width: 6px;
+      }
+      .dp-list::-webkit-scrollbar-thumb {
+        background: #d4c1ac;
+        border-radius: 99px;
+      }
+      .dp-card {
+        width: 100%;
+        text-align: left;
+        background: #fffdf8;
+        border: 1px solid #e6d7c5;
+        border-radius: 14px;
+        padding: 10px 12px;
+        display: grid;
+        grid-template-columns: 28px 1fr auto;
+        gap: 10px;
+        align-items: start;
+        color: var(--cocoa);
+        transition:
+          border-color 0.15s ease,
+          background 0.15s ease,
+          transform 0.15s ease;
+      }
+      .dp-card:hover {
+        border-color: var(--terra);
+        background: #fff7ec;
+        transform: translateY(-1px);
+      }
+      .dp-card.active {
+        border-color: var(--leaf);
+        background: #eef2e7;
+      }
+      .dp-num {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: #f3e6d6;
+        color: var(--terra-dark);
+        font-size: 10.5px;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+        margin-top: 1px;
+      }
+      .dp-card.active .dp-num {
+        background: var(--leaf);
+        color: #fff;
+      }
+      .dp-body b {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 800;
+        line-height: 1.3;
+        color: var(--cocoa);
+      }
+      .dp-body span {
+        display: block;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: #655449;
+        margin-top: 2px;
+      }
+      .dp-jump {
+        font-size: 10px;
+        font-weight: 800;
+        color: var(--terra);
+        background: #f9ede1;
+        border: 1px solid #ead1bc;
+        border-radius: 99px;
+        padding: 4px 8px;
+        white-space: nowrap;
+        margin-top: 2px;
+      }
+      .dp-card.active .dp-jump {
+        background: #fff;
+        color: var(--leaf);
+        border-color: #c6d2b6;
+      }
+      .dp-foot {
+        padding: 9px 18px;
+        border-top: 1px solid var(--line);
+        background: #faf2e7;
+        font-size: 11px;
+        color: #7c6b5f;
+        flex: none;
+      }
+    }
+  </style>
+  <script>
+    (() => {
+      const intro = document.querySelector(".desktop-intro");
+      if (!intro) return;
+      const PRINCIPLES = [
+        {
+          title: "Hick’s Law",
+          desc: "Menu filters and a 5-step builder limit the choices shown at once.",
+          feature: "Menu →",
+          page: "menu",
+        },
+        {
+          title: "Chunking",
+          desc: "Menu categories and grouped toppings.",
+          feature: "Toppings →",
+          page: "toppings",
+          custom: true,
+        },
+        {
+          title: "Progressive Disclosure",
+          desc: "Pizza Atelier appears only when the user chooses to customize.",
+          feature: "Details →",
+          page: "details",
+        },
+        {
+          title: "Fitts’s Law",
+          desc: "Large buttons near the bottom; toppings work by tap or drag.",
+          feature: "Toppings →",
+          page: "toppings",
+          custom: true,
+        },
+        {
+          title: "Constraints",
+          desc: "Topping limit and blocked combinations.",
+          feature: "Toppings →",
+          page: "toppings",
+          custom: true,
+        },
+        {
+          title: "Confirmation",
+          desc: "Recipe summary and order confirmation.",
+          feature: "Summary →",
+          page: "finishing",
+          custom: true,
+        },
+        {
+          title: "Aesthetic-Usability Effect",
+          desc: "Consistent Nusantara artisan look with pizza photography.",
+          feature: "Home →",
+          page: "home",
+        },
+        {
+          title: "Visibility of System Status",
+          desc: "Live preview and price, plus order tracker.",
+          feature: "Builder →",
+          page: "dough",
+          custom: true,
+        },
+        {
+          title: "Iconic Representation",
+          desc: "Icons for ingredients, diet, allergens and portion size.",
+          feature: "Details →",
+          page: "details",
+        },
+        {
+          title: "Mental Model",
+          desc: "Start from a familiar recipe, then build it like a real pizza.",
+          feature: "Builder →",
+          page: "dough",
+          custom: true,
+        },
+      ];
+      const tabs = document.createElement("div");
+      tabs.className = "dp-tabs";
+      tabs.setAttribute("role", "tablist");
+      tabs.innerHTML = `<button type="button" class="active" data-dp-tab="overview">Overview</button><button type="button" data-dp-tab="principles">Design Principles (10)</button>`;
+      const panel = document.createElement("section");
+      panel.className = "dp-panel";
+      panel.setAttribute("aria-label", "Design Principles");
+      panel.innerHTML = `<div class="dp-head"><h2>Universal Principles of Design</h2><p>Based on Lidwell, Holden &amp; Butler. Click any principle to inspect its feature inside the prototype.</p></div><div class="dp-list">${PRINCIPLES.map(
+        (p, i) =>
+          `<button type="button" class="dp-card" data-dp-idx="${i}"><span class="dp-num">${String(i + 1).padStart(2, "0")}</span><span class="dp-body"><b>${p.title}</b><span>${p.desc}</span></span><span class="dp-jump">${p.feature}</span></button>`,
+      ).join(
+        "",
+      )}</div><div class="dp-foot">Interactive desktop guide · Prototype stays fixed on the right</div>`;
+      intro.prepend(tabs);
+      intro.appendChild(panel);
+      tabs.querySelectorAll("[data-dp-tab]").forEach((btn) => {
+        btn.onclick = () => {
+          const isDp = btn.dataset.dpTab === "principles";
+          intro.classList.toggle("dp-mode", isDp);
+          tabs
+            .querySelectorAll("button")
+            .forEach((b) => b.classList.toggle("active", b === btn));
+        };
+      });
+      panel.querySelectorAll(".dp-card").forEach((card) => {
+        card.onclick = () => {
+          const p = PRINCIPLES[Number(card.dataset.dpIdx)];
+          panel
+            .querySelectorAll(".dp-card")
+            .forEach((c) => c.classList.toggle("active", c === card));
+          const welcome = document.getElementById("nusaWelcome");
+          if (welcome) welcome.remove();
+          if (p.custom) state.selection.custom = true;
+          changePage(p.page);
+        };
+      });
+    })();
+  </script>
 </html>
