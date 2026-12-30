@@ -2161,12 +2161,12 @@
       }
       @media (min-width: 701px) {
         .phone {
-          width: 390px !important;
-          height: min(844px, calc(100dvh - 48px)) !important;
+          width: 380px !important;
+          height: min(760px, calc(100dvh - 56px)) !important;
           max-width: 46vw !important;
           min-height: 0 !important;
-          border-width: 8px !important;
-          border-radius: 40px !important;
+          border-width: 7px !important;
+          border-radius: 36px !important;
         }
       }
       .nusa-buddy {
@@ -2207,8 +2207,81 @@
         }
       }
     </style>
+    <style id="nusa-smooth-load">
+      @keyframes nusaShellIn {
+        from {
+          opacity: 0;
+          transform: translateY(10px) scale(0.99);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes nwRise {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      .shell {
+        animation: nusaShellIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      body.nusa-boot #head,
+      body.nusa-boot #main,
+      body.nusa-boot #foot {
+        opacity: 0;
+      }
+      #head,
+      #main,
+      #foot {
+        transition: opacity 0.28s ease;
+      }
+      .nusa-welcome .nw-top {
+        animation: nwRise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+      }
+      .nusa-welcome .nw-badge {
+        animation: nwRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.09s both;
+      }
+      .nusa-welcome .nw-eyebrow {
+        animation: nwRise 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+      }
+      .nusa-welcome .nw-title {
+        animation: nwRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+      }
+      .nusa-welcome .nw-desc {
+        animation: nwRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+      }
+      .nusa-welcome .nw-chips {
+        animation: nwRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+      }
+      .nusa-welcome .nw-actions {
+        animation: nwRise 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .shell,
+        .nusa-welcome .nw-top,
+        .nusa-welcome .nw-badge,
+        .nusa-welcome .nw-eyebrow,
+        .nusa-welcome .nw-title,
+        .nusa-welcome .nw-desc,
+        .nusa-welcome .nw-chips,
+        .nusa-welcome .nw-actions {
+          animation: none !important;
+        }
+        #head,
+        #main,
+        #foot {
+          transition: none !important;
+        }
+      }
+    </style>
   </head>
-  <body>
+  <body class="nusa-boot">
     <div class="shell">
       <div class="desktop-intro">
         <div class="eyebrow" style="margin-top: 26px">
@@ -2773,13 +2846,13 @@
         let sel = JSON.parse(JSON.stringify(state.selection));
         sel.custom = !!custom;
         if (!custom) {
-          const recipe = findPizza(sel.pizzaId).recipe;
-          sel.left = [...recipe];
-          sel.right = [...recipe];
-          sel.dough = "Classic Sourdough";
-          sel.sauce = "Rendang Sauce";
+          const baseSel = defaultSelection(sel.pizzaId);
+          sel.left = [...baseSel.left];
+          sel.right = [...baseSel.right];
+          sel.dough = baseSel.dough;
+          sel.sauce = baseSel.sauce;
           sel.style = "Whole";
-          sel.spice = findPizza(sel.pizzaId).spicy === 0 ? "Mild" : "Medium";
+          sel.spice = baseSel.spice;
         }
         state.cart.push({
           id: Date.now() + Math.random(),
@@ -2917,13 +2990,16 @@
         return nav();
       }
       function saveAtelier() {
-        if (state.editing !== undefined) {
+        if (state.editing !== undefined && state.cart[state.editing]) {
           let i = state.editing;
           state.cart[i].selection = JSON.parse(JSON.stringify(state.selection));
           delete state.editing;
           notify("Pizza updated in cart.");
           changePage("cart");
-        } else addToCart(true);
+        } else {
+          delete state.editing;
+          addToCart(true);
+        }
       }
       function modalContent() {
         let m = state.modal,
@@ -3677,7 +3753,8 @@
             !node.parentElement ||
             ["SCRIPT", "STYLE", "SVG", "TEXTAREA"].includes(
               node.parentElement.tagName,
-            )
+            ) ||
+            node.parentElement.closest("[data-no-i18n]")
           )
             continue;
           const t = translateText(node.nodeValue);
@@ -3686,6 +3763,7 @@
         root
           .querySelectorAll("[placeholder],[aria-label],[title]")
           .forEach((el) => {
+            if (el.closest("[data-no-i18n]")) return;
             for (const attr of ["placeholder", "aria-label", "title"])
               if (el.hasAttribute(attr))
                 el.setAttribute(attr, translateText(el.getAttribute(attr)));
@@ -3700,7 +3778,6 @@
         document.documentElement.lang = iso[state.language] || "en";
         for (const id of ["head", "main", "foot", "overlays"])
           localizeTree(document.getElementById(id));
-        localizeTree(document.querySelector(".desktop-intro"));
       }
       function setLanguage(lang) {
         if (!["English", "Bahasa Indonesia", "繁體中文"].includes(lang)) return;
@@ -7122,6 +7199,8 @@ ${limb("M158 67L180 89L211 73", "#a9442b", 11)}<circle cx="213" cy="72" r="5.5" 
       }
       phone.appendChild(el);
       paint();
+      requestAnimationFrame(() => document.body.classList.remove("nusa-boot"));
+      setTimeout(() => document.body.classList.remove("nusa-boot"), 600);
     })();
   </script>
   <style id="nusa-principles-css">
